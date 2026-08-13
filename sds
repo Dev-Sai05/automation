@@ -4,379 +4,780 @@ import java.util.*;
 import java.util.regex.*;
 
 /**
- * Shared utilities that replicate the common Perl helper logic
- * found across all 14 original scripts.
+ * Shared utilities used by all COBOL checkers.
+ *
+ * Supports:
+ *
+ * START OF IR 12345678
+ * END OF IR 12345678
+ *
+ * START OF CR 12345678
+ * END OF CR 12345678
+ *
+ * START OF 12345678
+ * END OF 12345678
+ *
+ * START IR 12345678
+ * END IR 12345678
+ *
+ * START CR 12345678
+ * END CR 12345678
+ *
+ * START 12345678
+ * END 12345678
+ *
+ * Markers can appear in normal COBOL lines or comment lines.
  */
 public abstract class AbstractCobolChecker implements CobolChecker {
 
-    /* ------------------------------------------------------------------ */
-    /* Common patterns                                                      */
-    /* ------------------------------------------------------------------ */
-    protected static final Pattern P_COMMENT   = Pattern.compile("^......\\*.*");
-    protected static final Pattern P_BLANK     = Pattern.compile("^\\s*$");
-    protected static final Pattern P_PROC_DIV  = Pattern.compile("^......\\s+PROCEDURE\\s+DIVISION.*", Pattern.CASE_INSENSITIVE);
-    protected static final Pattern P_WORK_STG  = Pattern.compile(".*WORKING-STORAGE\\s+SECTION.*",   Pattern.CASE_INSENSITIVE);
-    protected static final Pattern P_LINK_SEC  = Pattern.compile(".*LINKAGE\\s+SECTION.*",            Pattern.CASE_INSENSITIVE);
+    /* ================================================================ */
+    /* Common patterns                                                   */
+    /* ================================================================ */
 
-    /* ------------------------------------------------------------------ */
-    /* COBOL reserved keywords (mirrors Perl @cobolKeywords)               */
-    /* ------------------------------------------------------------------ */
-    protected static final Set<String> KEYWORDS = new HashSet<>(Arrays.asList(
-        "ACCEPT","ACCESS","ADD","ADDRESS","ADVANCING","AFTER","ALPHABET","ALPHABETIC",
-        "ALPHABETIC-LOWER","ALPHABETIC-UPPER","ALPHANUMERIC","ALPHANUMERIC-EDITED","ALS",
-        "ALTERNATE","AND","ANY","ARE","AREA","AREAS","ASCENDING","ASSIGN","AT","AUTHOR",
-        "BEFORE","BINARY","BLANK","BLOCK","BOTTOM","BY","CANCEL","CBLL","CD","CF","CH",
-        "CHARACTER","CHARACTERS","CLASS","CLOCK-UNITS","CLOSE","COBOL","CODE","CODE-SET",
-        "COLLATING","COLUMN","COMMA","COMMON","COMMUNICATIONS","COMPUTATIONAL","COMPUTE",
-        "CONTENT","CONTINUE","CONTROL","CONVERTING","CORR","CORRESPONDING","COUNT",
-        "CURRENCY","DATE","DATE-COMPILED","DATE-WRITTEN","DAY","DAY-OF-WEEK","DE",
-        "DEBUG-CONTENTS","DEBUG-ITEM","DEBUG-LINE","DEBUG-NAME","DEBUG-SUB-1",
-        "DEBUG-SUB-2","DEBUG-SUB-3","DEBUGGING","DECIMAL-POINT","DELARATIVES","DELETE",
-        "DELIMITED","DELIMITER","DEPENDING","DESCENDING","DESTINATION","DETAIL","DISABLE",
-        "DISPLAY","DIVIDE","DIVISION","DOWN","DUPLICATES","DYNAMIC","EGI","ELSE","EMI",
-        "ENABLE","END-ADD","END-COMPUTE","END-DELETE","END-DIVIDE","END-EVALUATE","END-IF",
-        "END-MULTIPLY","END-OF-PAGE","END-READ","END-RECEIVE","END-RETURN","END-REWRITE",
-        "END-SEARCH","END-START","END-STRING","END-SUBTRACT","END-UNSTRING","END-WRITE",
-        "EQUAL","ERROR","ESI","EVALUATE","EVERY","EXCEPTION","EXIT","EXTEND","EXTERNAL",
-        "FALSE","FD","FILLER","FINAL","FIRST","FOOTING","FOR","FROM","GENERATE","GIVING",
-        "GLOBAL","GO","GREATER","GROUP","HEADING","HIGH-VALUE","HIGH-VALUES","I-O","IN",
-        "INDEX","INDEXED","INDICATE","INITIAL","INITIALIZE","INITIATE","INPUT","INSPECT",
-        "INSTALLATION","INTO","IS","JUST","JUSTIFIED","KEY","LABEL","LAST","LEADING",
-        "LEFT","LENGTH","LOCK","MEMORY","MERGE","MESSAGE","MODE","MODULES","MOVE",
-        "MULTIPLE","MULTIPLY","NATIVE","NEGATIVE","NEXT","NO","NOT","NUMBER","NUMERIC",
-        "NUMERIC-EDITED","OCCURS","OFF","OMITTED","ON","OPEN","OPTIONAL","OR","ORDER",
-        "ORGANIZATION","OTHER","OUTPUT","OVERFLOW","PACKED-DECIMAL","PADDING","PAGE",
-        "PAGE-COUNTER","PERFORM","PF","PH","PIC","PICTURE","PLUS","POINTER","POSITION",
-        "POSITIVE","PRINTING","PROCEDURES","PROCEDD","PROGRAM","PURGE","QUEUE","QUOTES",
-        "RANDOM","RD","READ","RECEIVE","RECORD","RECORDS","REDEFINES","REEL","REFERENCE",
-        "REFERENCES","RELATIVE","RELEASE","REMAINDER","REMOVAL","REPLACE","REPLACING",
-        "REPORT","REPORTING","REPORTS","RERUN","RESERVE","RESET","RETURN","RETURNING",
-        "REVERSED","REWIND","REWRITE","RF","RH","RIGHT","ROUNDED","RUN","SAME","SD",
-        "SEARCH","SECTION","SECURITY","SEGMENT","SEGMENT-LIMITED","SELECT","SEND",
-        "SENTENCE","SEPARATE","SEQUENCE","SEQUENTIAL","SET","SIGN","SIZE","SORT",
-        "SORT-MERGE","SOURCE","STANDARD","STANDARD-1","STANDARD-2","START","STATUS",
-        "STOP","STRING","SUB-QUEUE-1","SUB-QUEUE-2","SUB-QUEUE-3","SUBTRACT","SUM",
-        "SUPPRESS","SYMBOLIC","SYNC","SYNCHRONIZED","TABLE","TALLYING","TAPE","TERMINAL",
-        "TERMINATE","TEST","TEXT","THAN","THEN","THROUGH","THRU","TIME","TIMES","TO",
-        "TOP","TRAILING","TRUE","TYPE","UNIT","UNSTRING","UNTIL","UP","UPON","USAGE",
-        "USE","USING","VALUE","VALUES","VARYING","WHEN","WITH","WORDS","WRITE",
-        "CONTAINS","IF","INVALID","END","EOP","ALL","CALL","GOBACK","PARA",
-        "MAIN-LINE","MAINLINE","BEGIN"
+    protected static final Pattern P_COMMENT =
+            Pattern.compile("^......\\*.*");
+
+    protected static final Pattern P_BLANK =
+            Pattern.compile("^\\s*$");
+
+    protected static final Pattern P_PROC_DIV =
+            Pattern.compile(
+                    "^......\\s+PROCEDURE\\s+DIVISION.*",
+                    Pattern.CASE_INSENSITIVE);
+
+    protected static final Pattern P_WORK_STG =
+            Pattern.compile(
+                    ".*WORKING-STORAGE\\s+SECTION.*",
+                    Pattern.CASE_INSENSITIVE);
+
+    protected static final Pattern P_LINK_SEC =
+            Pattern.compile(
+                    ".*LINKAGE\\s+SECTION.*",
+                    Pattern.CASE_INSENSITIVE);
+
+
+    /* ================================================================ */
+    /* COBOL reserved keywords                                           */
+    /* ================================================================ */
+
+    protected static final Set<String> KEYWORDS =
+            new HashSet<>(Arrays.asList(
+
+        "ACCEPT","ACCESS","ADD","ADDRESS","ADVANCING","AFTER",
+        "ALPHABET","ALPHABETIC","ALPHABETIC-LOWER",
+        "ALPHABETIC-UPPER","ALPHANUMERIC","ALPHANUMERIC-EDITED",
+        "ALS","ALTERNATE","AND","ANY","ARE","AREA","AREAS",
+        "ASCENDING","ASSIGN","AT","AUTHOR","BEFORE","BINARY",
+        "BLANK","BLOCK","BOTTOM","BY","CANCEL","CBLL","CD","CF",
+        "CH","CHARACTER","CHARACTERS","CLASS","CLOCK-UNITS",
+        "CLOSE","COBOL","CODE","CODE-SET","COLLATING","COLUMN",
+        "COMMA","COMMON","COMMUNICATIONS","COMPUTATIONAL",
+        "COMPUTE","CONTENT","CONTINUE","CONTROL","CONVERTING",
+        "CORR","CORRESPONDING","COUNT","CURRENCY","DATE",
+        "DATE-COMPILED","DATE-WRITTEN","DAY","DAY-OF-WEEK","DE",
+        "DEBUG-CONTENTS","DEBUG-ITEM","DEBUG-LINE","DEBUG-NAME",
+        "DEBUG-SUB-1","DEBUG-SUB-2","DEBUG-SUB-3","DEBUGGING",
+        "DECIMAL-POINT","DELARATIVES","DELETE","DELIMITED",
+        "DELIMITER","DEPENDING","DESCENDING","DESTINATION",
+        "DETAIL","DISABLE","DISPLAY","DIVIDE","DIVISION","DOWN",
+        "DUPLICATES","DYNAMIC","EGI","ELSE","EMI","ENABLE",
+        "END-ADD","END-COMPUTE","END-DELETE","END-DIVIDE",
+        "END-EVALUATE","END-IF","END-MULTIPLY","END-OF-PAGE",
+        "END-READ","END-RECEIVE","END-RETURN","END-REWRITE",
+        "END-SEARCH","END-START","END-STRING","END-SUBTRACT",
+        "END-UNSTRING","END-WRITE","EQUAL","ERROR","ESI",
+        "EVALUATE","EVERY","EXCEPTION","EXIT","EXTEND","EXTERNAL",
+        "FALSE","FD","FILLER","FINAL","FIRST","FOOTING","FOR",
+        "FROM","GENERATE","GIVING","GLOBAL","GO","GREATER",
+        "GROUP","HEADING","HIGH-VALUE","HIGH-VALUES","I-O","IN",
+        "INDEX","INDEXED","INDICATE","INITIAL","INITIALIZE",
+        "INITIATE","INPUT","INSPECT","INSTALLATION","INTO","IS",
+        "JUST","JUSTIFIED","KEY","LABEL","LAST","LEADING","LEFT",
+        "LENGTH","LOCK","MEMORY","MERGE","MESSAGE","MODE",
+        "MODULES","MOVE","MULTIPLE","MULTIPLY","NATIVE","NEGATIVE",
+        "NEXT","NO","NOT","NUMBER","NUMERIC","NUMERIC-EDITED",
+        "OCCURS","OFF","OMITTED","ON","OPEN","OPTIONAL","OR",
+        "ORDER","ORGANIZATION","OTHER","OUTPUT","OVERFLOW",
+        "PACKED-DECIMAL","PADDING","PAGE","PAGE-COUNTER",
+        "PERFORM","PF","PH","PIC","PICTURE","PLUS","POINTER",
+        "POSITION","POSITIVE","PRINTING","PROCEDURES","PROCEDD",
+        "PROGRAM","PURGE","QUEUE","QUOTES","RANDOM","RD","READ",
+        "RECEIVE","RECORD","RECORDS","REDEFINES","REEL",
+        "REFERENCE","REFERENCES","RELATIVE","RELEASE","REMAINDER",
+        "REMOVAL","REPLACE","REPLACING","REPORT","REPORTING",
+        "REPORTS","RERUN","RESERVE","RESET","RETURN","RETURNING",
+        "REVERSED","REWIND","REWRITE","RF","RH","RIGHT","ROUNDED",
+        "RUN","SAME","SD","SEARCH","SECTION","SECURITY","SEGMENT",
+        "SEGMENT-LIMITED","SELECT","SEND","SENTENCE","SEPARATE",
+        "SEQUENCE","SEQUENTIAL","SET","SIGN","SIZE","SORT",
+        "SORT-MERGE","SOURCE","STANDARD","STANDARD-1","STANDARD-2",
+        "START","STATUS","STOP","STRING","SUB-QUEUE-1",
+        "SUB-QUEUE-2","SUB-QUEUE-3","SUBTRACT","SUM","SUPPRESS",
+        "SYMBOLIC","SYNC","SYNCHRONIZED","TABLE","TALLYING",
+        "TAPE","TERMINAL","TERMINATE","TEST","TEXT","THAN","THEN",
+        "THROUGH","THRU","TIME","TIMES","TO","TOP","TRAILING",
+        "TRUE","TYPE","UNIT","UNSTRING","UNTIL","UP","UPON","USAGE",
+        "USE","USING","VALUE","VALUES","VARYING","WHEN","WITH",
+        "WORDS","WRITE","CONTAINS","IF","INVALID","END","EOP",
+        "ALL","CALL","GOBACK","PARA","MAIN-LINE","MAINLINE",
+        "BEGIN"
     ));
 
-    /* ------------------------------------------------------------------ */
-    /* IR/CR block extraction                                               */
-    /*                                                                      */
-    /* Handles ALL tagging variants found across real COBOL code bases:     */
-    /*                                                                      */
-    /*  START markers (case-insensitive, in code or comment col-7 lines):   */
-    /*    START OF IR <num>                                                  */
-    /*    START OF CR <num>                                                  */
-    /*    START OF <num>          (no IR/CR keyword)                        */
-    /*    START IR <num>          (no OF)                                   */
-    /*    START CR <num>          (no OF)                                   */
-    /*    START <num>             (bare number)                              */
-    /*                                                                      */
-    /*  END markers (same permutations):                                    */
-    /*    END OF IR <num>                                                    */
-    /*    END OF CR <num>                                                    */
-    /*    END OF <num>                                                       */
-    /*    END IR <num>                                                       */
-    /*    END CR <num>                                                       */
-    /*    END <num>                                                          */
-    /*                                                                      */
-    /*  Lines are matched whether they are normal code lines OR comment     */
-    /*  lines (col 7 = '*') e.g.  "000100* START OF IR 12345678"           */
-    /* ------------------------------------------------------------------ */
 
-    /**
-     * Build a Pattern that matches any recognised START-of-IR marker for
-     * the given number, embedded anywhere on the line.
-     *
-     * Breakdown of the regex alternatives (all case-insensitive):
-     *   START \s+ OF \s+ (IR|CR) \s+ <num>
-     *   START \s+ OF \s+             <num>
-     *   START \s+ (IR|CR) \s+        <num>
-     *   START \s+                    <num>      (bare "START 12345678")
-     */
+    /* ================================================================ */
+    /* IR / CR START pattern                                             */
+    /* ================================================================ */
+
     private static Pattern buildStartPattern(String irNumber) {
-        // \\b after the number ensures "12345678" does NOT match "123456789"
-        String n = Pattern.quote(irNumber) + "\\b";
+
+        String n = Pattern.quote(irNumber.trim());
+
         return Pattern.compile(
-            "(?i)START" +
-            "(?:" +
-              "\\s+OF\\s+(?:IR|CR)\\s+" + n +   // START OF IR|CR <n>
-              "|\\s+OF\\s+" + n +                // START OF <n>
-              "|\\s+(?:IR|CR)\\s+" + n +         // START IR|CR <n>
-              "|\\s+" + n +                      // START <n>
-            ")"
+                "(?i)" +
+                "\\bSTART\\s+" +
+                "(?:" +
+                    "OF\\s+(?:IR|CR)\\s+" +
+                    "|OF\\s+" +
+                    "(?:IR|CR)\\s+" +
+                ")" +
+                n +
+                "\\b" +
+                "|" +
+                "\\bSTART\\s+" +
+                n +
+                "\\b"
         );
     }
 
-    /**
-     * Build a Pattern that matches any recognised END-of-IR marker.
-     * Same permutations as START but with END.
-     */
+
+    /* ================================================================ */
+    /* IR / CR END pattern                                               */
+    /* ================================================================ */
+
     private static Pattern buildEndPattern(String irNumber) {
-        String n = Pattern.quote(irNumber) + "\\b";
+
+        String n = Pattern.quote(irNumber.trim());
+
         return Pattern.compile(
-            "(?i)END" +
-            "(?:" +
-              "\\s+OF\\s+(?:IR|CR)\\s+" + n +
-              "|\\s+OF\\s+" + n +
-              "|\\s+(?:IR|CR)\\s+" + n +
-              "|\\s+" + n +
-            ")"
+                "(?i)" +
+                "\\bEND\\s+" +
+                "(?:" +
+                    "OF\\s+(?:IR|CR)\\s+" +
+                    "|OF\\s+" +
+                    "(?:IR|CR)\\s+" +
+                ")" +
+                n +
+                "\\b" +
+                "|" +
+                "\\bEND\\s+" +
+                n +
+                "\\b"
         );
     }
 
+
+    /* ================================================================ */
+    /* Extract selected IR / CR block                                    */
+    /* ================================================================ */
+
     /**
-     * Extract only the lines that fall inside the START … END block for
-     * the given IR/CR number.  Both code lines and comment lines are
-     * inspected for the markers (some shops tag with comment lines).
+     * Extracts only the lines between START and END for the requested
+     * IR/CR number.
+     *
+     * Example:
+     *
+     * START OF IR 12345678
+     *
+     *     COBOL CODE
+     *
+     * END OF IR 12345678
+     *
+     * Only COBOL CODE is returned.
      */
-    protected List<IndexedLine> extractIRBlock(List<String> lines, String irNumber) {
+    protected List<IndexedLine> extractIRBlock(
+            List<String> lines,
+            String irNumber) {
+
         List<IndexedLine> out = new ArrayList<>();
-        Pattern startPat = buildStartPattern(irNumber);
-        Pattern endPat   = buildEndPattern(irNumber);
-        boolean in = false;
+
+        if (irNumber == null || irNumber.trim().isEmpty()) {
+            return out;
+        }
+
+        String requestedNumber = irNumber.trim();
+
+        Pattern startPat = buildStartPattern(requestedNumber);
+        Pattern endPat = buildEndPattern(requestedNumber);
+
+        boolean inBlock = false;
 
         for (int i = 0; i < lines.size(); i++) {
-            String t = lines.get(i);
 
-            // Check START marker — works on both code and comment lines
-            if (!in && startPat.matcher(t).find()) {
-                in = true;
-                continue;          // don't include the marker line itself
+            String line = lines.get(i);
+
+            /* -------------------------------------------------------- */
+            /* START                                                      */
+            /* -------------------------------------------------------- */
+
+            if (!inBlock && startPat.matcher(line).find()) {
+
+                inBlock = true;
+
+                continue;
             }
 
-            // Check END marker
-            if (in && endPat.matcher(t).find()) {
-                in = false;
-                continue;          // don't include the marker line itself
+            /* -------------------------------------------------------- */
+            /* END                                                        */
+            /* -------------------------------------------------------- */
+
+            if (inBlock && endPat.matcher(line).find()) {
+
+                inBlock = false;
+
+                continue;
             }
 
-            if (in) out.add(new IndexedLine(i + 1, t));
+            /* -------------------------------------------------------- */
+            /* Content                                                    */
+            /* -------------------------------------------------------- */
+
+            if (inBlock) {
+
+                out.add(
+                    new IndexedLine(
+                        i + 1,
+                        line
+                    )
+                );
+            }
         }
+
         return out;
     }
+
+
+    /* ================================================================ */
+    /* Return all lines                                                  */
+    /* ================================================================ */
 
     protected List<IndexedLine> allLines(List<String> lines) {
-        List<IndexedLine> out = new ArrayList<>(lines.size());
-        for (int i = 0; i < lines.size(); i++) out.add(new IndexedLine(i + 1, lines.get(i)));
+
+        List<IndexedLine> out =
+                new ArrayList<>(lines.size());
+
+        for (int i = 0; i < lines.size(); i++) {
+
+            out.add(
+                new IndexedLine(
+                    i + 1,
+                    lines.get(i)
+                )
+            );
+        }
+
         return out;
     }
 
+
+    /* ================================================================ */
+    /* Scope                                                             */
+    /* ================================================================ */
+
     /**
-     * Return the correct scope:
-     *  - null / blank / "ALL"  → whole file
-     *  - anything else         → only lines inside START … END block for that number
+     * If:
+     *
+     * null
+     * blank
+     * ALL
+     *
+     * then the entire COBOL file is checked.
+     *
+     * Otherwise only the requested IR/CR block is checked.
      */
-    protected List<IndexedLine> scope(List<String> lines, String irNumber) {
-        if (irNumber != null && !irNumber.isBlank() && !irNumber.equalsIgnoreCase("ALL"))
-            return extractIRBlock(lines, irNumber);
+    protected List<IndexedLine> scope(
+            List<String> lines,
+            String irNumber) {
+
+        if (irNumber != null
+                && !irNumber.isBlank()
+                && !irNumber.equalsIgnoreCase("ALL")) {
+
+            return extractIRBlock(
+                    lines,
+                    irNumber
+            );
+        }
+
         return allLines(lines);
     }
 
-    /* ------------------------------------------------------------------ */
-    /* IR/CR block integrity validation                                     */
-    /*                                                                      */
-    /* Scans the entire file and checks:                                    */
-    /*  1. Every START <n> has a matching END <n>                          */
-    /*  2. Every END <n> has a preceding START <n>   (orphan END)          */
-    /*  3. No nested START <n> … START <n> without an END in between       */
-    /*  4. START and END use a consistent tag style  (IR vs CR vs bare)    */
-    /* ------------------------------------------------------------------ */
+
+    /* ================================================================ */
+    /* IR / CR marker pattern                                             */
+    /* ================================================================ */
 
     /**
-     * Single regex that captures the keyword (START/END) AND the number together.
-     * Group 1 = "START" or "END"
-     * Group 2 = the numeric IR/CR number
+     * Matches:
      *
-     * Matches all variants:
-     *   START OF IR <n>  /  START OF CR <n>  /  START OF <n>
-     *   START IR <n>     /  START CR <n>     /  START <n>
-     *   (same for END)
+     * START OF IR 123456
+     * START OF CR 123456
+     * START OF 123456
+     * START IR 123456
+     * START CR 123456
+     * START 123456
+     *
+     * Same for END.
      */
-    private static final Pattern P_ANY_MARKER = Pattern.compile(
-        "(?i)\\b(START|END)\\b"                        // group 1: keyword
-        + "(?:\\s+OF\\s+(?:IR|CR)|\\s+OF|\\s+(?:IR|CR)|)" // optional OF / IR / CR
-        + "\\s+(\\d+)\\b"                              // group 2: number
-    );
+    private static final Pattern P_ANY_MARKER =
+            Pattern.compile(
+                "(?i)\\b(START|END)\\b" +
+                "(?:" +
+                    "\\s+OF\\s+(?:IR|CR)" +
+                    "|" +
+                    "\\s+OF" +
+                    "|" +
+                    "\\s+(?:IR|CR)" +
+                    "|" +
+                    "" +
+                ")" +
+                "\\s+(\\d+)\\b"
+            );
 
-    /** Holds one START or END marker found while scanning */
+
+    /* ================================================================ */
+    /* IR Marker object                                                   */
+    /* ================================================================ */
+
     public static class IRMarker {
-        public final String markerType;   // "START" or "END"
-        public final String irNumber;     // the numeric part only, e.g. "251200"
-        public final String fullTag;      // full text on the line after col-6, trimmed
-        public final int    lineNumber;
-        IRMarker(String type, String num, String tag, int ln) {
-            markerType = type; irNumber = num; fullTag = tag; lineNumber = ln;
+
+        public final String markerType;
+        public final String irNumber;
+        public final String fullTag;
+        public final int lineNumber;
+
+        IRMarker(
+                String type,
+                String num,
+                String tag,
+                int ln) {
+
+            markerType = type;
+            irNumber = num;
+            fullTag = tag;
+            lineNumber = ln;
         }
-        @Override public String toString() {
-            return markerType + " " + irNumber + " (line " + lineNumber + ": " + fullTag + ")";
+
+        @Override
+        public String toString() {
+
+            return markerType
+                    + " "
+                    + irNumber
+                    + " (line "
+                    + lineNumber
+                    + ": "
+                    + fullTag
+                    + ")";
         }
     }
 
-    /**
-     * Validates that every START marker in the file has a matching END marker
-     * with the same number, and vice-versa.
-     *
-     * Returns a list of violation strings.  Empty list = all balanced.
-     *
-     * Checks performed:
-     *   A) START without a matching END anywhere in the file
-     *   B) END without any preceding START with the same number
-     *   C) Duplicate START for the same number before its END (nested open)
-     *   D) Duplicate END for the same number (double-close)
-     */
-    protected List<String> validateIRBlocks(List<String> lines) {
-        List<String>   violations = new ArrayList<>();
-        // number → list of START line numbers seen (stack per number)
-        Map<String, Deque<IRMarker>> openStarts = new LinkedHashMap<>();
-        // number → count of END markers seen
-        Map<String, Integer> endCount = new LinkedHashMap<>();
 
-        List<IRMarker> allMarkers = collectAllMarkers(lines);
+    /* ================================================================ */
+    /* Validate IR / CR blocks                                           */
+    /* ================================================================ */
 
-        for (IRMarker m : allMarkers) {
-            String num = m.irNumber;
+    protected List<String> validateIRBlocks(
+            List<String> lines) {
 
-            if ("START".equalsIgnoreCase(m.markerType)) {
-                openStarts.computeIfAbsent(num, k -> new ArrayDeque<>());
-                if (!openStarts.get(num).isEmpty()) {
-                    // A START was already open for this number — nested / duplicate
-                    IRMarker prev = openStarts.get(num).peek();
-                    violations.add(String.format(
-                        "Line %d: Duplicate/nested START for IR/CR %s — " +
-                        "previous START at line %d has no END yet",
-                        m.lineNumber, num, prev.lineNumber));
+        List<String> violations =
+                new ArrayList<>();
+
+        Map<String, Deque<IRMarker>> openStarts =
+                new LinkedHashMap<>();
+
+        List<IRMarker> allMarkers =
+                collectAllMarkers(lines);
+
+        for (IRMarker marker : allMarkers) {
+
+            String num =
+                    marker.irNumber;
+
+            /* -------------------------------------------------------- */
+            /* START                                                      */
+            /* -------------------------------------------------------- */
+
+            if ("START".equalsIgnoreCase(
+                    marker.markerType)) {
+
+                openStarts.computeIfAbsent(
+                    num,
+                    k -> new ArrayDeque<>()
+                );
+
+                Deque<IRMarker> stack =
+                        openStarts.get(num);
+
+                if (!stack.isEmpty()) {
+
+                    IRMarker previous =
+                            stack.peek();
+
+                    violations.add(
+                        String.format(
+                            "Line %d: Duplicate/nested START for IR/CR %s - previous START at line %d has no END yet",
+                            marker.lineNumber,
+                            num,
+                            previous.lineNumber
+                        )
+                    );
                 }
-                openStarts.get(num).push(m);
 
-            } else { // END
-                endCount.merge(num, 1, Integer::sum);
-                Deque<IRMarker> stack = openStarts.get(num);
-                if (stack == null || stack.isEmpty()) {
-                    // END with no preceding START
-                    violations.add(String.format(
-                        "Line %d: END for IR/CR %s has no matching START",
-                        m.lineNumber, num));
+                stack.push(marker);
+            }
+
+            /* -------------------------------------------------------- */
+            /* END                                                        */
+            /* -------------------------------------------------------- */
+
+            else {
+
+                Deque<IRMarker> stack =
+                        openStarts.get(num);
+
+                if (stack == null
+                        || stack.isEmpty()) {
+
+                    violations.add(
+                        String.format(
+                            "Line %d: END for IR/CR %s has no matching START",
+                            marker.lineNumber,
+                            num
+                        )
+                    );
+
                 } else {
-                    stack.pop();  // matched — close it
+
+                    stack.pop();
                 }
             }
         }
 
-        // Any START still open at EOF has no END
-        for (Map.Entry<String, Deque<IRMarker>> e : openStarts.entrySet()) {
-            for (IRMarker unclosed : e.getValue()) {
-                violations.add(String.format(
-                    "Line %d: START for IR/CR %s has no matching END in the file",
-                    unclosed.lineNumber, unclosed.irNumber));
+
+        /* ------------------------------------------------------------ */
+        /* Check unclosed START                                          */
+        /* ------------------------------------------------------------ */
+
+        for (Map.Entry<String, Deque<IRMarker>> entry
+                : openStarts.entrySet()) {
+
+            for (IRMarker unclosed
+                    : entry.getValue()) {
+
+                violations.add(
+                    String.format(
+                        "Line %d: START for IR/CR %s has no matching END in the file",
+                        unclosed.lineNumber,
+                        unclosed.irNumber
+                    )
+                );
             }
         }
 
         return violations;
     }
 
-    /**
-     * Collect every START and END marker from the file, in order.
-     * Both code lines and comment lines (col-7 = '*') are inspected.
-     */
-    public List<IRMarker> collectAllMarkers(List<String> lines) {
-        List<IRMarker> markers = new ArrayList<>();
 
-        for (int i = 0; i < lines.size(); i++) {
-            String line = lines.get(i);
-            int    ln   = i + 1;
+    /* ================================================================ */
+    /* Collect all markers                                               */
+    /* ================================================================ */
 
-            Matcher m = P_ANY_MARKER.matcher(line);
-            while (m.find()) {
-                String kw  = m.group(1).toUpperCase();  // "START" or "END"
-                String num = m.group(2);
+    public List<IRMarker> collectAllMarkers(
+            List<String> lines) {
 
-                // Skip COBOL statement verbs like END-IF, END-EVALUATE:
-                // they have a hyphen immediately after the keyword
-                int posAfterKw = m.start(1) + kw.length();
-                if (posAfterKw < line.length() && line.charAt(posAfterKw) == '-') continue;
+        List<IRMarker> markers =
+                new ArrayList<>();
 
-                String fullTag = line.length() > 6 ? line.substring(6).trim() : line.trim();
-                markers.add(new IRMarker(kw, num, fullTag, ln));
+        for (int i = 0;
+             i < lines.size();
+             i++) {
+
+            String line =
+                    lines.get(i);
+
+            int lineNumber =
+                    i + 1;
+
+            Matcher matcher =
+                    P_ANY_MARKER.matcher(line);
+
+            while (matcher.find()) {
+
+                String keyword =
+                        matcher.group(1)
+                                .toUpperCase();
+
+                String number =
+                        matcher.group(2);
+
+                /* ---------------------------------------------------- */
+                /* Avoid END-IF / END-EVALUATE etc.                     */
+                /* ---------------------------------------------------- */
+
+                int posAfterKeyword =
+                        matcher.start(1)
+                        + keyword.length();
+
+                if (posAfterKeyword < line.length()
+                        && line.charAt(posAfterKeyword) == '-') {
+
+                    continue;
+                }
+
+                String fullTag;
+
+                if (line.length() > 6) {
+
+                    fullTag =
+                            line.substring(6).trim();
+
+                } else {
+
+                    fullTag =
+                            line.trim();
+                }
+
+                markers.add(
+                    new IRMarker(
+                        keyword,
+                        number,
+                        fullTag,
+                        lineNumber
+                    )
+                );
             }
         }
+
         return markers;
     }
 
-    /**
-     * Utility: test whether a given line is a START marker for any IR/CR number.
-     */
-    protected static boolean isAnyStartMarker(String line) {
-        return line.toUpperCase().matches(".*\\bSTART\\s+(OF\\s+)?(IR|CR)?\\s*\\d+.*");
+
+    /* ================================================================ */
+    /* Any START marker                                                  */
+    /* ================================================================ */
+
+    protected static boolean isAnyStartMarker(
+            String line) {
+
+        if (line == null) {
+            return false;
+        }
+
+        return line.matches(
+            "(?i).*\\bSTART\\s+" +
+            "(?:(?:OF\\s+)?(?:IR|CR)\\s*)?" +
+            "\\d+.*"
+        );
     }
 
-    /**
-     * Utility: test whether a given line is an END marker for any IR/CR number.
-     */
-    protected static boolean isAnyEndMarker(String line) {
-        return line.toUpperCase().matches(".*\\bEND\\s+(OF\\s+)?(IR|CR)?\\s*\\d+.*");
+
+    /* ================================================================ */
+    /* Any END marker                                                    */
+    /* ================================================================ */
+
+    protected static boolean isAnyEndMarker(
+            String line) {
+
+        if (line == null) {
+            return false;
+        }
+
+        return line.matches(
+            "(?i).*\\bEND\\s+" +
+            "(?:(?:OF\\s+)?(?:IR|CR)\\s*)?" +
+            "\\d+.*"
+        );
     }
 
-    protected boolean isIgnore(String line) {
-        return P_COMMENT.matcher(line).matches() || P_BLANK.matcher(line).matches();
+
+    /* ================================================================ */
+    /* Ignore line                                                       */
+    /* ================================================================ */
+
+    protected boolean isIgnore(
+            String line) {
+
+        return P_COMMENT.matcher(line).matches()
+                || P_BLANK.matcher(line).matches();
     }
 
-    /** Strip the 6-char sequence number / indicator column */
-    protected String body(String line) {
-        return line.length() > 6 ? line.substring(6) : "";
+
+    /* ================================================================ */
+    /* Remove COBOL sequence columns                                    */
+    /* ================================================================ */
+
+    protected String body(
+            String line) {
+
+        if (line == null) {
+            return "";
+        }
+
+        return line.length() > 6
+                ? line.substring(6)
+                : "";
     }
 
-    protected String trim(String s) { return s == null ? "" : s.strip(); }
 
-    protected boolean isKeyword(String word) {
-        return KEYWORDS.contains(word.toUpperCase());
+    /* ================================================================ */
+    /* Safe trim                                                         */
+    /* ================================================================ */
+
+    protected String trim(
+            String s) {
+
+        return s == null
+                ? ""
+                : s.strip();
     }
 
-    /* ------------------------------------------------------------------ */
-    /* Variable declaration parsing  (PIC clause extraction)               */
-    /* mirrors generateHash_variables() in Perl scripts                    */
-    /* ------------------------------------------------------------------ */
+
+    /* ================================================================ */
+    /* Keyword check                                                     */
+    /* ================================================================ */
+
+    protected boolean isKeyword(
+            String word) {
+
+        if (word == null) {
+            return false;
+        }
+
+        return KEYWORDS.contains(
+                word.toUpperCase()
+        );
+    }
+
+
+    /* ================================================================ */
+    /* Variable information                                              */
+    /* ================================================================ */
+
     protected static class VarInfo {
+
         public final String name;
-        public final String picType;   // e.g. "PIC X", "PIC 9"
-        public final String length;    // numeric string or ""
-        public final int    lineNo;
-        public VarInfo(String n, String t, String l, int ln) {
-            name = n; picType = t; length = l; lineNo = ln;
+        public final String picType;
+        public final String length;
+        public final int lineNo;
+
+        public VarInfo(
+                String n,
+                String t,
+                String l,
+                int ln) {
+
+            name = n;
+            picType = t;
+            length = l;
+            lineNo = ln;
         }
     }
+
+
+    /* ================================================================ */
+    /* PIC variable pattern                                              */
+    /* ================================================================ */
 
     private static final Pattern P_VAR_PIC =
-        Pattern.compile(".*?\\s+(\\d{2})\\s+(\\S+)\\s+(PIC\\s+[X9SZ*-]+)(\\((\\d+)\\))?.*",
-                        Pattern.CASE_INSENSITIVE);
+            Pattern.compile(
+                ".*?\\s+(\\d{2})\\s+" +
+                "(\\S+)\\s+" +
+                "(PIC\\s+[X9SZ*-]+)" +
+                "(\\((\\d+)\\))?.*",
+                Pattern.CASE_INSENSITIVE
+            );
 
-    protected Map<String, VarInfo> parseVariables(List<IndexedLine> scope) {
-        Map<String, VarInfo> map = new LinkedHashMap<>();
-        for (IndexedLine il : scope) {
-            if (isIgnore(il.text)) continue;
-            Matcher m = P_VAR_PIC.matcher(il.text);
-            if (m.matches()) {
-                String name   = trim(m.group(2));
-                String pic    = trim(m.group(3)).replaceAll("\\s+", " ");
-                String len    = m.group(5) != null ? m.group(5).replaceAll("^0+", "") : "";
-                if (!name.equalsIgnoreCase("FILLER"))
-                    map.put(name.toUpperCase(), new VarInfo(name, pic, len, il.lineNumber));
+
+    /* ================================================================ */
+    /* Parse variables                                                   */
+    /* ================================================================ */
+
+    protected Map<String, VarInfo> parseVariables(
+            List<IndexedLine> scope) {
+
+        Map<String, VarInfo> map =
+                new LinkedHashMap<>();
+
+        for (IndexedLine indexedLine
+                : scope) {
+
+            if (isIgnore(
+                    indexedLine.text)) {
+
+                continue;
+            }
+
+            Matcher matcher =
+                    P_VAR_PIC.matcher(
+                        indexedLine.text
+                    );
+
+            if (matcher.matches()) {
+
+                String name =
+                        trim(matcher.group(2));
+
+                String pic =
+                        trim(matcher.group(3))
+                        .replaceAll(
+                            "\\s+",
+                            " "
+                        );
+
+                String length =
+                        matcher.group(5) != null
+                        ? matcher.group(5)
+                            .replaceAll(
+                                "^0+",
+                                ""
+                            )
+                        : "";
+
+                if (!name.equalsIgnoreCase(
+                        "FILLER")) {
+
+                    map.put(
+                        name.toUpperCase(),
+                        new VarInfo(
+                            name,
+                            pic,
+                            length,
+                            indexedLine.lineNumber
+                        )
+                    );
+                }
             }
         }
+
         return map;
     }
 
-    /* ------------------------------------------------------------------ */
-    /* Indexed line helper                                                  */
-    /* ------------------------------------------------------------------ */
+
+    /* ================================================================ */
+    /* Indexed line helper                                               */
+    /* ================================================================ */
+
     public static class IndexedLine {
-        public final int    lineNumber;
+
+        public final int lineNumber;
         public final String text;
-        IndexedLine(int n, String t) { lineNumber = n; text = t; }
+
+        IndexedLine(
+                int n,
+                String t) {
+
+            lineNumber = n;
+            text = t;
+        }
     }
 }
