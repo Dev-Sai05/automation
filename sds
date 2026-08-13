@@ -1,139 +1,66 @@
-package com.cobolchecker.controller;
+package com.cobolchecker.service;
 
+import com.cobolchecker.checker.*;
 import com.cobolchecker.model.AnalysisReport;
-import com.cobolchecker.service.CobolAnalysisService;
-import com.cobolchecker.service.GsonUtil;
-import jakarta.servlet.MultipartConfigElement;
-import jakarta.servlet.ServletException;
-import jakarta.servlet.annotation.MultipartConfig;
-import jakarta.servlet.http.HttpServlet;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
-import jakarta.servlet.http.Part;
+import com.cobolchecker.model.CheckResult;
 
-import java.io.*;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
-@MultipartConfig(maxFileSize = 50 * 1024 * 1024)
-public class CobolCheckerServlet extends HttpServlet {
+/**
+ * Orchestrates all registered checkers and produces a consolidated AnalysisReport.
+ */
+public class CobolAnalysisService {
 
-    private final CobolAnalysisService service = new CobolAnalysisService();
+    private final List<CobolChecker> checkers = new ArrayList<>();
 
-    @Override
-    protected void doGet(HttpServletRequest req, HttpServletResponse resp)
-            throws ServletException, IOException {
-
-        String path = req.getPathInfo() == null ? "/" : req.getPathInfo();
-
-        if (path.equals("/") || path.equals("")) {
-            serveHtml(resp);
-        } else if (path.equals("/health")) {
-            resp.setContentType("application/json");
-            resp.setCharacterEncoding("UTF-8");
-            resp.getWriter().write("{\"status\":\"UP\",\"service\":\"COBOL Checker\"}");
-        } else {
-            resp.sendError(HttpServletResponse.SC_NOT_FOUND);
-        }
+    public CobolAnalysisService() {
+        // Register every checker — order determines UI section order
+        checkers.add(new ConditionsCheckChecker());
+        checkers.add(new ProgramIdChecker());
+        checkers.add(new CheckParaChecker());
+        checkers.add(new BadGotosChecker());
+        checkers.add(new EvalWhenOtherChecker());
+        checkers.add(new CheckVarInitChecker());
+        checkers.add(new CheckVarInitLinkageChecker());
+        checkers.add(new VarMoveChecker());
+        checkers.add(new UnusedVarChecker());
+        checkers.add(new FileHandleChecker());
+        checkers.add(new DbioCheckChecker());
+        checkers.add(new IfValidationChecker());
+        checkers.add(new CheckCallParamChecker());
+        checkers.add(new IRBlockIntegrityChecker());     // NEW: START/END pairing
     }
 
-    @Override
-    protected void doPost(HttpServletRequest req, HttpServletResponse resp)
-            throws ServletException, IOException {
+    /**
+     * Run all checkers on the given source lines.
+     *
+     * @param fileName  Original file name (used in report header)
+     * @param lines     Source lines of the COBOL file
+     * @param irNumber  "ALL" or a specific IR/CR number
+     * @return          Full analysis report
+     */
+    public AnalysisReport analyse(String fileName, List<String> lines, String irNumber) {
+        AnalysisReport report = new AnalysisReport(fileName, lines.size());
 
-        resp.setContentType("application/json");
-        resp.setCharacterEncoding("UTF-8");
-        resp.setHeader("Access-Control-Allow-Origin", "*");
-
-        String path = req.getPathInfo() == null ? "/" : req.getPathInfo();
-
-        if (!path.equals("/api/check")) {
-            resp.setStatus(HttpServletResponse.SC_NOT_FOUND);
-            resp.getWriter().write(GsonUtil.errorJson("Unknown endpoint: " + path));
-            return;
+        for (CobolChecker checker : checkers) {
+            long start = System.currentTimeMillis();
+            try {
+                CheckResult result = checker.check(lines, fileName, irNumber);
+                result.setExecutionTimeMs(System.currentTimeMillis() - start);
+                report.addResult(result);
+            } catch (Exception e) {
+                // Never let one checker crash the whole analysis
+                CheckResult err = new CheckResult(
+                    checker.getName(), checker.getCategory(), checker.getDescription());
+                err.addError("Checker threw exception: " + e.getMessage());
+                err.setExecutionTimeMs(System.currentTimeMillis() - start);
+                report.addResult(err);
+            }
         }
 
-        try {
-            // ── Read multipart upload ─────────────────────────────────────
-            Part filePart = req.getPart("cobolFile");
-            if (filePart == null || filePart.getSize() == 0) {
-                resp.setStatus(HttpServletResponse.SC_BAD_REQUEST);
-                resp.getWriter().write(GsonUtil.errorJson("No file uploaded. Use field name 'cobolFile'."));
-                return;
-            }
-
-            String fileName = extractFileName(filePart);
-            String irNumber = req.getParameter("irNumber");
-            if (irNumber == null || irNumber.isBlank()) irNumber = "ALL";
-
-            // ── Read file lines ───────────────────────────────────────────
-            List<String> lines = new ArrayList<>();
-            try (BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(filePart.getInputStream(), StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = reader.readLine()) != null) {
-                    lines.add(line);
-                }
-            }
-
-            if (lines.isEmpty()) {
-                resp.setStatus(HttpServletResponse.SC_BAD_REQUEST);
-                resp.getWriter().write(GsonUtil.errorJson("Uploaded file is empty."));
-                return;
-            }
-
-            // ── Run analysis ──────────────────────────────────────────────
-            AnalysisReport report = service.analyse(fileName, lines, irNumber);
-            resp.setStatus(HttpServletResponse.SC_OK);
-            resp.getWriter().write(GsonUtil.toJson(report));
-
-        } catch (Exception e) {
-            resp.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
-            resp.getWriter().write(GsonUtil.errorJson("Analysis failed: " + e.getMessage()));
-        }
+        return report;
     }
 
-    @Override
-    protected void doOptions(HttpServletRequest req, HttpServletResponse resp)
-            throws ServletException, IOException {
-        resp.setHeader("Access-Control-Allow-Origin", "*");
-        resp.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
-        resp.setHeader("Access-Control-Allow-Headers", "Content-Type");
-        resp.setStatus(HttpServletResponse.SC_OK);
-    }
-
-    // ── Helpers ───────────────────────────────────────────────────────────────
-
-    private void serveHtml(HttpServletResponse resp) throws IOException {
-        resp.setContentType("text/html");
-        resp.setCharacterEncoding("UTF-8");
-
-        InputStream is = getClass().getClassLoader().getResourceAsStream("static/index.html");
-        if (is == null) {
-            resp.setStatus(HttpServletResponse.SC_NOT_FOUND);
-            resp.getWriter().write("<h1>UI not found. Place index.html in resources/static/</h1>");
-            return;
-        }
-
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
-             PrintWriter out = resp.getWriter()) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                out.println(line);
-            }
-        }
-    }
-
-    private String extractFileName(Part part) {
-        String header = part.getHeader("content-disposition");
-        if (header == null) return "unknown.cob";
-        for (String token : header.split(";")) {
-            token = token.trim();
-            if (token.startsWith("filename")) {
-                return token.substring(token.indexOf('=') + 1).trim().replace("\"", "");
-            }
-        }
-        return "unknown.cob";
-    }
+    public List<CobolChecker> getCheckers() { return checkers; }
 }
