@@ -1,783 +1,139 @@
-package com.cobolchecker.checker;
+package com.cobolchecker.controller;
 
-import java.util.*;
-import java.util.regex.*;
+import com.cobolchecker.model.AnalysisReport;
+import com.cobolchecker.service.CobolAnalysisService;
+import com.cobolchecker.service.GsonUtil;
+import jakarta.servlet.MultipartConfigElement;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.MultipartConfig;
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.Part;
 
-/**
- * Shared utilities used by all COBOL checkers.
- *
- * Supports:
- *
- * START OF IR 12345678
- * END OF IR 12345678
- *
- * START OF CR 12345678
- * END OF CR 12345678
- *
- * START OF 12345678
- * END OF 12345678
- *
- * START IR 12345678
- * END IR 12345678
- *
- * START CR 12345678
- * END CR 12345678
- *
- * START 12345678
- * END 12345678
- *
- * Markers can appear in normal COBOL lines or comment lines.
- */
-public abstract class AbstractCobolChecker implements CobolChecker {
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
-    /* ================================================================ */
-    /* Common patterns                                                   */
-    /* ================================================================ */
+@MultipartConfig(maxFileSize = 50 * 1024 * 1024)
+public class CobolCheckerServlet extends HttpServlet {
 
-    protected static final Pattern P_COMMENT =
-            Pattern.compile("^......\\*.*");
+    private final CobolAnalysisService service = new CobolAnalysisService();
 
-    protected static final Pattern P_BLANK =
-            Pattern.compile("^\\s*$");
+    @Override
+    protected void doGet(HttpServletRequest req, HttpServletResponse resp)
+            throws ServletException, IOException {
 
-    protected static final Pattern P_PROC_DIV =
-            Pattern.compile(
-                    "^......\\s+PROCEDURE\\s+DIVISION.*",
-                    Pattern.CASE_INSENSITIVE);
+        String path = req.getPathInfo() == null ? "/" : req.getPathInfo();
 
-    protected static final Pattern P_WORK_STG =
-            Pattern.compile(
-                    ".*WORKING-STORAGE\\s+SECTION.*",
-                    Pattern.CASE_INSENSITIVE);
-
-    protected static final Pattern P_LINK_SEC =
-            Pattern.compile(
-                    ".*LINKAGE\\s+SECTION.*",
-                    Pattern.CASE_INSENSITIVE);
-
-
-    /* ================================================================ */
-    /* COBOL reserved keywords                                           */
-    /* ================================================================ */
-
-    protected static final Set<String> KEYWORDS =
-            new HashSet<>(Arrays.asList(
-
-        "ACCEPT","ACCESS","ADD","ADDRESS","ADVANCING","AFTER",
-        "ALPHABET","ALPHABETIC","ALPHABETIC-LOWER",
-        "ALPHABETIC-UPPER","ALPHANUMERIC","ALPHANUMERIC-EDITED",
-        "ALS","ALTERNATE","AND","ANY","ARE","AREA","AREAS",
-        "ASCENDING","ASSIGN","AT","AUTHOR","BEFORE","BINARY",
-        "BLANK","BLOCK","BOTTOM","BY","CANCEL","CBLL","CD","CF",
-        "CH","CHARACTER","CHARACTERS","CLASS","CLOCK-UNITS",
-        "CLOSE","COBOL","CODE","CODE-SET","COLLATING","COLUMN",
-        "COMMA","COMMON","COMMUNICATIONS","COMPUTATIONAL",
-        "COMPUTE","CONTENT","CONTINUE","CONTROL","CONVERTING",
-        "CORR","CORRESPONDING","COUNT","CURRENCY","DATE",
-        "DATE-COMPILED","DATE-WRITTEN","DAY","DAY-OF-WEEK","DE",
-        "DEBUG-CONTENTS","DEBUG-ITEM","DEBUG-LINE","DEBUG-NAME",
-        "DEBUG-SUB-1","DEBUG-SUB-2","DEBUG-SUB-3","DEBUGGING",
-        "DECIMAL-POINT","DELARATIVES","DELETE","DELIMITED",
-        "DELIMITER","DEPENDING","DESCENDING","DESTINATION",
-        "DETAIL","DISABLE","DISPLAY","DIVIDE","DIVISION","DOWN",
-        "DUPLICATES","DYNAMIC","EGI","ELSE","EMI","ENABLE",
-        "END-ADD","END-COMPUTE","END-DELETE","END-DIVIDE",
-        "END-EVALUATE","END-IF","END-MULTIPLY","END-OF-PAGE",
-        "END-READ","END-RECEIVE","END-RETURN","END-REWRITE",
-        "END-SEARCH","END-START","END-STRING","END-SUBTRACT",
-        "END-UNSTRING","END-WRITE","EQUAL","ERROR","ESI",
-        "EVALUATE","EVERY","EXCEPTION","EXIT","EXTEND","EXTERNAL",
-        "FALSE","FD","FILLER","FINAL","FIRST","FOOTING","FOR",
-        "FROM","GENERATE","GIVING","GLOBAL","GO","GREATER",
-        "GROUP","HEADING","HIGH-VALUE","HIGH-VALUES","I-O","IN",
-        "INDEX","INDEXED","INDICATE","INITIAL","INITIALIZE",
-        "INITIATE","INPUT","INSPECT","INSTALLATION","INTO","IS",
-        "JUST","JUSTIFIED","KEY","LABEL","LAST","LEADING","LEFT",
-        "LENGTH","LOCK","MEMORY","MERGE","MESSAGE","MODE",
-        "MODULES","MOVE","MULTIPLE","MULTIPLY","NATIVE","NEGATIVE",
-        "NEXT","NO","NOT","NUMBER","NUMERIC","NUMERIC-EDITED",
-        "OCCURS","OFF","OMITTED","ON","OPEN","OPTIONAL","OR",
-        "ORDER","ORGANIZATION","OTHER","OUTPUT","OVERFLOW",
-        "PACKED-DECIMAL","PADDING","PAGE","PAGE-COUNTER",
-        "PERFORM","PF","PH","PIC","PICTURE","PLUS","POINTER",
-        "POSITION","POSITIVE","PRINTING","PROCEDURES","PROCEDD",
-        "PROGRAM","PURGE","QUEUE","QUOTES","RANDOM","RD","READ",
-        "RECEIVE","RECORD","RECORDS","REDEFINES","REEL",
-        "REFERENCE","REFERENCES","RELATIVE","RELEASE","REMAINDER",
-        "REMOVAL","REPLACE","REPLACING","REPORT","REPORTING",
-        "REPORTS","RERUN","RESERVE","RESET","RETURN","RETURNING",
-        "REVERSED","REWIND","REWRITE","RF","RH","RIGHT","ROUNDED",
-        "RUN","SAME","SD","SEARCH","SECTION","SECURITY","SEGMENT",
-        "SEGMENT-LIMITED","SELECT","SEND","SENTENCE","SEPARATE",
-        "SEQUENCE","SEQUENTIAL","SET","SIGN","SIZE","SORT",
-        "SORT-MERGE","SOURCE","STANDARD","STANDARD-1","STANDARD-2",
-        "START","STATUS","STOP","STRING","SUB-QUEUE-1",
-        "SUB-QUEUE-2","SUB-QUEUE-3","SUBTRACT","SUM","SUPPRESS",
-        "SYMBOLIC","SYNC","SYNCHRONIZED","TABLE","TALLYING",
-        "TAPE","TERMINAL","TERMINATE","TEST","TEXT","THAN","THEN",
-        "THROUGH","THRU","TIME","TIMES","TO","TOP","TRAILING",
-        "TRUE","TYPE","UNIT","UNSTRING","UNTIL","UP","UPON","USAGE",
-        "USE","USING","VALUE","VALUES","VARYING","WHEN","WITH",
-        "WORDS","WRITE","CONTAINS","IF","INVALID","END","EOP",
-        "ALL","CALL","GOBACK","PARA","MAIN-LINE","MAINLINE",
-        "BEGIN"
-    ));
-
-
-    /* ================================================================ */
-    /* IR / CR START pattern                                             */
-    /* ================================================================ */
-
-    private static Pattern buildStartPattern(String irNumber) {
-
-        String n = Pattern.quote(irNumber.trim());
-
-        return Pattern.compile(
-                "(?i)" +
-                "\\bSTART\\s+" +
-                "(?:" +
-                    "OF\\s+(?:IR|CR)\\s+" +
-                    "|OF\\s+" +
-                    "(?:IR|CR)\\s+" +
-                ")" +
-                n +
-                "\\b" +
-                "|" +
-                "\\bSTART\\s+" +
-                n +
-                "\\b"
-        );
+        if (path.equals("/") || path.equals("")) {
+            serveHtml(resp);
+        } else if (path.equals("/health")) {
+            resp.setContentType("application/json");
+            resp.setCharacterEncoding("UTF-8");
+            resp.getWriter().write("{\"status\":\"UP\",\"service\":\"COBOL Checker\"}");
+        } else {
+            resp.sendError(HttpServletResponse.SC_NOT_FOUND);
+        }
     }
 
+    @Override
+    protected void doPost(HttpServletRequest req, HttpServletResponse resp)
+            throws ServletException, IOException {
 
-    /* ================================================================ */
-    /* IR / CR END pattern                                               */
-    /* ================================================================ */
+        resp.setContentType("application/json");
+        resp.setCharacterEncoding("UTF-8");
+        resp.setHeader("Access-Control-Allow-Origin", "*");
 
-    private static Pattern buildEndPattern(String irNumber) {
+        String path = req.getPathInfo() == null ? "/" : req.getPathInfo();
 
-        String n = Pattern.quote(irNumber.trim());
-
-        return Pattern.compile(
-                "(?i)" +
-                "\\bEND\\s+" +
-                "(?:" +
-                    "OF\\s+(?:IR|CR)\\s+" +
-                    "|OF\\s+" +
-                    "(?:IR|CR)\\s+" +
-                ")" +
-                n +
-                "\\b" +
-                "|" +
-                "\\bEND\\s+" +
-                n +
-                "\\b"
-        );
-    }
-
-
-    /* ================================================================ */
-    /* Extract selected IR / CR block                                    */
-    /* ================================================================ */
-
-    /**
-     * Extracts only the lines between START and END for the requested
-     * IR/CR number.
-     *
-     * Example:
-     *
-     * START OF IR 12345678
-     *
-     *     COBOL CODE
-     *
-     * END OF IR 12345678
-     *
-     * Only COBOL CODE is returned.
-     */
-    protected List<IndexedLine> extractIRBlock(
-            List<String> lines,
-            String irNumber) {
-
-        List<IndexedLine> out = new ArrayList<>();
-
-        if (irNumber == null || irNumber.trim().isEmpty()) {
-            return out;
+        if (!path.equals("/api/check")) {
+            resp.setStatus(HttpServletResponse.SC_NOT_FOUND);
+            resp.getWriter().write(GsonUtil.errorJson("Unknown endpoint: " + path));
+            return;
         }
 
-        String requestedNumber = irNumber.trim();
-
-        Pattern startPat = buildStartPattern(requestedNumber);
-        Pattern endPat = buildEndPattern(requestedNumber);
-
-        boolean inBlock = false;
-
-        for (int i = 0; i < lines.size(); i++) {
-
-            String line = lines.get(i);
-
-            /* -------------------------------------------------------- */
-            /* START                                                      */
-            /* -------------------------------------------------------- */
-
-            if (!inBlock && startPat.matcher(line).find()) {
-
-                inBlock = true;
-
-                continue;
+        try {
+            // ── Read multipart upload ─────────────────────────────────────
+            Part filePart = req.getPart("cobolFile");
+            if (filePart == null || filePart.getSize() == 0) {
+                resp.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+                resp.getWriter().write(GsonUtil.errorJson("No file uploaded. Use field name 'cobolFile'."));
+                return;
             }
 
-            /* -------------------------------------------------------- */
-            /* END                                                        */
-            /* -------------------------------------------------------- */
+            String fileName = extractFileName(filePart);
+            String irNumber = req.getParameter("irNumber");
+            if (irNumber == null || irNumber.isBlank()) irNumber = "ALL";
 
-            if (inBlock && endPat.matcher(line).find()) {
-
-                inBlock = false;
-
-                continue;
-            }
-
-            /* -------------------------------------------------------- */
-            /* Content                                                    */
-            /* -------------------------------------------------------- */
-
-            if (inBlock) {
-
-                out.add(
-                    new IndexedLine(
-                        i + 1,
-                        line
-                    )
-                );
-            }
-        }
-
-        return out;
-    }
-
-
-    /* ================================================================ */
-    /* Return all lines                                                  */
-    /* ================================================================ */
-
-    protected List<IndexedLine> allLines(List<String> lines) {
-
-        List<IndexedLine> out =
-                new ArrayList<>(lines.size());
-
-        for (int i = 0; i < lines.size(); i++) {
-
-            out.add(
-                new IndexedLine(
-                    i + 1,
-                    lines.get(i)
-                )
-            );
-        }
-
-        return out;
-    }
-
-
-    /* ================================================================ */
-    /* Scope                                                             */
-    /* ================================================================ */
-
-    /**
-     * If:
-     *
-     * null
-     * blank
-     * ALL
-     *
-     * then the entire COBOL file is checked.
-     *
-     * Otherwise only the requested IR/CR block is checked.
-     */
-    protected List<IndexedLine> scope(
-            List<String> lines,
-            String irNumber) {
-
-        if (irNumber != null
-                && !irNumber.isBlank()
-                && !irNumber.equalsIgnoreCase("ALL")) {
-
-            return extractIRBlock(
-                    lines,
-                    irNumber
-            );
-        }
-
-        return allLines(lines);
-    }
-
-
-    /* ================================================================ */
-    /* IR / CR marker pattern                                             */
-    /* ================================================================ */
-
-    /**
-     * Matches:
-     *
-     * START OF IR 123456
-     * START OF CR 123456
-     * START OF 123456
-     * START IR 123456
-     * START CR 123456
-     * START 123456
-     *
-     * Same for END.
-     */
-    private static final Pattern P_ANY_MARKER =
-            Pattern.compile(
-                "(?i)\\b(START|END)\\b" +
-                "(?:" +
-                    "\\s+OF\\s+(?:IR|CR)" +
-                    "|" +
-                    "\\s+OF" +
-                    "|" +
-                    "\\s+(?:IR|CR)" +
-                    "|" +
-                    "" +
-                ")" +
-                "\\s+(\\d+)\\b"
-            );
-
-
-    /* ================================================================ */
-    /* IR Marker object                                                   */
-    /* ================================================================ */
-
-    public static class IRMarker {
-
-        public final String markerType;
-        public final String irNumber;
-        public final String fullTag;
-        public final int lineNumber;
-
-        IRMarker(
-                String type,
-                String num,
-                String tag,
-                int ln) {
-
-            markerType = type;
-            irNumber = num;
-            fullTag = tag;
-            lineNumber = ln;
-        }
-
-        @Override
-        public String toString() {
-
-            return markerType
-                    + " "
-                    + irNumber
-                    + " (line "
-                    + lineNumber
-                    + ": "
-                    + fullTag
-                    + ")";
-        }
-    }
-
-
-    /* ================================================================ */
-    /* Validate IR / CR blocks                                           */
-    /* ================================================================ */
-
-    protected List<String> validateIRBlocks(
-            List<String> lines) {
-
-        List<String> violations =
-                new ArrayList<>();
-
-        Map<String, Deque<IRMarker>> openStarts =
-                new LinkedHashMap<>();
-
-        List<IRMarker> allMarkers =
-                collectAllMarkers(lines);
-
-        for (IRMarker marker : allMarkers) {
-
-            String num =
-                    marker.irNumber;
-
-            /* -------------------------------------------------------- */
-            /* START                                                      */
-            /* -------------------------------------------------------- */
-
-            if ("START".equalsIgnoreCase(
-                    marker.markerType)) {
-
-                openStarts.computeIfAbsent(
-                    num,
-                    k -> new ArrayDeque<>()
-                );
-
-                Deque<IRMarker> stack =
-                        openStarts.get(num);
-
-                if (!stack.isEmpty()) {
-
-                    IRMarker previous =
-                            stack.peek();
-
-                    violations.add(
-                        String.format(
-                            "Line %d: Duplicate/nested START for IR/CR %s - previous START at line %d has no END yet",
-                            marker.lineNumber,
-                            num,
-                            previous.lineNumber
-                        )
-                    );
-                }
-
-                stack.push(marker);
-            }
-
-            /* -------------------------------------------------------- */
-            /* END                                                        */
-            /* -------------------------------------------------------- */
-
-            else {
-
-                Deque<IRMarker> stack =
-                        openStarts.get(num);
-
-                if (stack == null
-                        || stack.isEmpty()) {
-
-                    violations.add(
-                        String.format(
-                            "Line %d: END for IR/CR %s has no matching START",
-                            marker.lineNumber,
-                            num
-                        )
-                    );
-
-                } else {
-
-                    stack.pop();
+            // ── Read file lines ───────────────────────────────────────────
+            List<String> lines = new ArrayList<>();
+            try (BufferedReader reader = new BufferedReader(
+                    new InputStreamReader(filePart.getInputStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    lines.add(line);
                 }
             }
-        }
 
-
-        /* ------------------------------------------------------------ */
-        /* Check unclosed START                                          */
-        /* ------------------------------------------------------------ */
-
-        for (Map.Entry<String, Deque<IRMarker>> entry
-                : openStarts.entrySet()) {
-
-            for (IRMarker unclosed
-                    : entry.getValue()) {
-
-                violations.add(
-                    String.format(
-                        "Line %d: START for IR/CR %s has no matching END in the file",
-                        unclosed.lineNumber,
-                        unclosed.irNumber
-                    )
-                );
-            }
-        }
-
-        return violations;
-    }
-
-
-    /* ================================================================ */
-    /* Collect all markers                                               */
-    /* ================================================================ */
-
-    public List<IRMarker> collectAllMarkers(
-            List<String> lines) {
-
-        List<IRMarker> markers =
-                new ArrayList<>();
-
-        for (int i = 0;
-             i < lines.size();
-             i++) {
-
-            String line =
-                    lines.get(i);
-
-            int lineNumber =
-                    i + 1;
-
-            Matcher matcher =
-                    P_ANY_MARKER.matcher(line);
-
-            while (matcher.find()) {
-
-                String keyword =
-                        matcher.group(1)
-                                .toUpperCase();
-
-                String number =
-                        matcher.group(2);
-
-                /* ---------------------------------------------------- */
-                /* Avoid END-IF / END-EVALUATE etc.                     */
-                /* ---------------------------------------------------- */
-
-                int posAfterKeyword =
-                        matcher.start(1)
-                        + keyword.length();
-
-                if (posAfterKeyword < line.length()
-                        && line.charAt(posAfterKeyword) == '-') {
-
-                    continue;
-                }
-
-                String fullTag;
-
-                if (line.length() > 6) {
-
-                    fullTag =
-                            line.substring(6).trim();
-
-                } else {
-
-                    fullTag =
-                            line.trim();
-                }
-
-                markers.add(
-                    new IRMarker(
-                        keyword,
-                        number,
-                        fullTag,
-                        lineNumber
-                    )
-                );
-            }
-        }
-
-        return markers;
-    }
-
-
-    /* ================================================================ */
-    /* Any START marker                                                  */
-    /* ================================================================ */
-
-    protected static boolean isAnyStartMarker(
-            String line) {
-
-        if (line == null) {
-            return false;
-        }
-
-        return line.matches(
-            "(?i).*\\bSTART\\s+" +
-            "(?:(?:OF\\s+)?(?:IR|CR)\\s*)?" +
-            "\\d+.*"
-        );
-    }
-
-
-    /* ================================================================ */
-    /* Any END marker                                                    */
-    /* ================================================================ */
-
-    protected static boolean isAnyEndMarker(
-            String line) {
-
-        if (line == null) {
-            return false;
-        }
-
-        return line.matches(
-            "(?i).*\\bEND\\s+" +
-            "(?:(?:OF\\s+)?(?:IR|CR)\\s*)?" +
-            "\\d+.*"
-        );
-    }
-
-
-    /* ================================================================ */
-    /* Ignore line                                                       */
-    /* ================================================================ */
-
-    protected boolean isIgnore(
-            String line) {
-
-        return P_COMMENT.matcher(line).matches()
-                || P_BLANK.matcher(line).matches();
-    }
-
-
-    /* ================================================================ */
-    /* Remove COBOL sequence columns                                    */
-    /* ================================================================ */
-
-    protected String body(
-            String line) {
-
-        if (line == null) {
-            return "";
-        }
-
-        return line.length() > 6
-                ? line.substring(6)
-                : "";
-    }
-
-
-    /* ================================================================ */
-    /* Safe trim                                                         */
-    /* ================================================================ */
-
-    protected String trim(
-            String s) {
-
-        return s == null
-                ? ""
-                : s.strip();
-    }
-
-
-    /* ================================================================ */
-    /* Keyword check                                                     */
-    /* ================================================================ */
-
-    protected boolean isKeyword(
-            String word) {
-
-        if (word == null) {
-            return false;
-        }
-
-        return KEYWORDS.contains(
-                word.toUpperCase()
-        );
-    }
-
-
-    /* ================================================================ */
-    /* Variable information                                              */
-    /* ================================================================ */
-
-    protected static class VarInfo {
-
-        public final String name;
-        public final String picType;
-        public final String length;
-        public final int lineNo;
-
-        public VarInfo(
-                String n,
-                String t,
-                String l,
-                int ln) {
-
-            name = n;
-            picType = t;
-            length = l;
-            lineNo = ln;
-        }
-    }
-
-
-    /* ================================================================ */
-    /* PIC variable pattern                                              */
-    /* ================================================================ */
-
-    private static final Pattern P_VAR_PIC =
-            Pattern.compile(
-                ".*?\\s+(\\d{2})\\s+" +
-                "(\\S+)\\s+" +
-                "(PIC\\s+[X9SZ*-]+)" +
-                "(\\((\\d+)\\))?.*",
-                Pattern.CASE_INSENSITIVE
-            );
-
-
-    /* ================================================================ */
-    /* Parse variables                                                   */
-    /* ================================================================ */
-
-    protected Map<String, VarInfo> parseVariables(
-            List<IndexedLine> scope) {
-
-        Map<String, VarInfo> map =
-                new LinkedHashMap<>();
-
-        for (IndexedLine indexedLine
-                : scope) {
-
-            if (isIgnore(
-                    indexedLine.text)) {
-
-                continue;
+            if (lines.isEmpty()) {
+                resp.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+                resp.getWriter().write(GsonUtil.errorJson("Uploaded file is empty."));
+                return;
             }
 
-            Matcher matcher =
-                    P_VAR_PIC.matcher(
-                        indexedLine.text
-                    );
+            // ── Run analysis ──────────────────────────────────────────────
+            AnalysisReport report = service.analyse(fileName, lines, irNumber);
+            resp.setStatus(HttpServletResponse.SC_OK);
+            resp.getWriter().write(GsonUtil.toJson(report));
 
-            if (matcher.matches()) {
-
-                String name =
-                        trim(matcher.group(2));
-
-                String pic =
-                        trim(matcher.group(3))
-                        .replaceAll(
-                            "\\s+",
-                            " "
-                        );
-
-                String length =
-                        matcher.group(5) != null
-                        ? matcher.group(5)
-                            .replaceAll(
-                                "^0+",
-                                ""
-                            )
-                        : "";
-
-                if (!name.equalsIgnoreCase(
-                        "FILLER")) {
-
-                    map.put(
-                        name.toUpperCase(),
-                        new VarInfo(
-                            name,
-                            pic,
-                            length,
-                            indexedLine.lineNumber
-                        )
-                    );
-                }
-            }
+        } catch (Exception e) {
+            resp.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
+            resp.getWriter().write(GsonUtil.errorJson("Analysis failed: " + e.getMessage()));
         }
-
-        return map;
     }
 
+    @Override
+    protected void doOptions(HttpServletRequest req, HttpServletResponse resp)
+            throws ServletException, IOException {
+        resp.setHeader("Access-Control-Allow-Origin", "*");
+        resp.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+        resp.setHeader("Access-Control-Allow-Headers", "Content-Type");
+        resp.setStatus(HttpServletResponse.SC_OK);
+    }
 
-    /* ================================================================ */
-    /* Indexed line helper                                               */
-    /* ================================================================ */
+    // ── Helpers ───────────────────────────────────────────────────────────────
 
-    public static class IndexedLine {
+    private void serveHtml(HttpServletResponse resp) throws IOException {
+        resp.setContentType("text/html");
+        resp.setCharacterEncoding("UTF-8");
 
-        public final int lineNumber;
-        public final String text;
-
-        IndexedLine(
-                int n,
-                String t) {
-
-            lineNumber = n;
-            text = t;
+        InputStream is = getClass().getClassLoader().getResourceAsStream("static/index.html");
+        if (is == null) {
+            resp.setStatus(HttpServletResponse.SC_NOT_FOUND);
+            resp.getWriter().write("<h1>UI not found. Place index.html in resources/static/</h1>");
+            return;
         }
+
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8));
+             PrintWriter out = resp.getWriter()) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                out.println(line);
+            }
+        }
+    }
+
+    private String extractFileName(Part part) {
+        String header = part.getHeader("content-disposition");
+        if (header == null) return "unknown.cob";
+        for (String token : header.split(";")) {
+            token = token.trim();
+            if (token.startsWith("filename")) {
+                return token.substring(token.indexOf('=') + 1).trim().replace("\"", "");
+            }
+        }
+        return "unknown.cob";
     }
 }
