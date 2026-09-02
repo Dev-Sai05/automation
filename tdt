@@ -1,0 +1,434 @@
+package com.cobolchecker;
+
+import com.cobolchecker.model.AnalysisReport;
+import com.cobolchecker.model.CheckResult;
+import com.cobolchecker.service.CobolAnalysisService;
+
+import javax.swing.*;
+import javax.swing.border.EmptyBorder;
+import javax.swing.border.LineBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.table.TableRowSorter;
+import java.awt.*;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+
+public class CobolCheckerApplication extends JFrame {
+
+    // Theme Colors matching index.html
+    private static final Color BG_DARK = new Color(15, 23, 42);          // Slate 900
+    private static final Color CARD_BG = new Color(30, 41, 59);          // Slate 800
+    private static final Color BORDER_COLOR = new Color(51, 65, 85);     // Slate 700
+    private static final Color TEXT_WHITE = new Color(248, 250, 252);
+    private static final Color TEXT_MUTED = new Color(148, 163, 184);    // Slate 400
+    private static final Color ACCENT_BLUE = new Color(37, 99, 235);     // Blue 600
+    private static final Color ACCENT_GREEN = new Color(16, 185, 129);   // Emerald 500
+    private static final Color BADGE_RED = new Color(239, 68, 68);       // Red 500
+    private static final Color BADGE_AMBER = new Color(245, 158, 11);    // Amber 500
+
+    private final JTextField pathField = new JTextField();
+    private final JButton browseBtn = new JButton("Browse Folder");
+    private final JButton analyzeBtn = new JButton("Run Checker");
+
+    // Metric Badges / Stat Cards
+    private final JLabel lblFilesCount = new JLabel("0", SwingConstants.CENTER);
+    private final JLabel lblTotalCount = new JLabel("0", SwingConstants.CENTER);
+    private final JLabel lblHighCount = new JLabel("0", SwingConstants.CENTER);
+    private final JLabel lblMedCount = new JLabel("0", SwingConstants.CENTER);
+
+    // Search and Table
+    private final JTextField searchField = new JTextField(15);
+    private final JComboBox<String> filterCombo = new JComboBox<>(new String[]{"All Severities", "ERROR / HIGH", "WARNING / MEDIUM", "INFO"});
+    private final DefaultTableModel tableModel = new DefaultTableModel(
+            new String[]{"File Name", "Line", "Rule / Violation", "Severity", "Detailed Message"}, 0
+    ) {
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            return false;
+        }
+    };
+    private final JTable resultTable = new JTable(tableModel);
+    private TableRowSorter<DefaultTableModel> rowSorter;
+
+    private final CobolAnalysisService analysisService = new CobolAnalysisService();
+    private final List<CheckResult> currentResults = new ArrayList<>();
+
+    public CobolCheckerApplication() {
+        super("COBOL Code Quality & Rule Checker");
+        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setSize(1200, 780);
+        setMinimumSize(new Dimension(950, 600));
+        setLocationRelativeTo(null);
+        getContentPane().setBackground(BG_DARK);
+
+        initUI();
+    }
+
+    private void initUI() {
+        setLayout(new BorderLayout(10, 10));
+
+        // Top Section: Header + Config Card + Stat Cards
+        JPanel topContainer = new JPanel();
+        topContainer.setLayout(new BoxLayout(topContainer, BoxLayout.Y_AXIS));
+        topContainer.setBackground(BG_DARK);
+        topContainer.setBorder(new EmptyBorder(15, 20, 5, 20));
+
+        topContainer.add(createHeaderPanel());
+        topContainer.add(Box.createVerticalStrut(12));
+        topContainer.add(createPathCard());
+        topContainer.add(Box.createVerticalStrut(12));
+        topContainer.add(createStatCardsPanel());
+
+        add(topContainer, BorderLayout.NORTH);
+
+        // Center Section: Filter Toolbar + Table
+        JPanel centerContainer = new JPanel(new BorderLayout(0, 8));
+        centerContainer.setBackground(BG_DARK);
+        centerContainer.setBorder(new EmptyBorder(0, 20, 15, 20));
+
+        centerContainer.add(createFilterToolbar(), BorderLayout.NORTH);
+        centerContainer.add(createTableCard(), BorderLayout.CENTER);
+
+        add(centerContainer, BorderLayout.CENTER);
+
+        // Actions
+        browseBtn.addActionListener(e -> chooseDirectory());
+        analyzeBtn.addActionListener(e -> runAnalysis());
+
+        setupFilterListeners();
+    }
+
+    private JPanel createHeaderPanel() {
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.setBackground(BG_DARK);
+
+        JLabel title = new JLabel("COBOL Quality Inspector");
+        title.setFont(new Font("Segoe UI", Font.BOLD, 22));
+        title.setForeground(TEXT_WHITE);
+
+        JLabel subtitle = new JLabel("Offline Mainframe Rule & Static Compliance Engine");
+        subtitle.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        subtitle.setForeground(TEXT_MUTED);
+
+        JPanel left = new JPanel(new GridLayout(2, 1, 2, 2));
+        left.setBackground(BG_DARK);
+        left.add(title);
+        left.add(subtitle);
+
+        JLabel tag = new JLabel(" STANDALONE SECURE ");
+        tag.setFont(new Font("Segoe UI", Font.BOLD, 10));
+        tag.setOpaque(true);
+        tag.setBackground(BORDER_COLOR);
+        tag.setForeground(ACCENT_GREEN);
+        tag.setBorder(BorderFactory.createCompoundBorder(
+                new LineBorder(BORDER_COLOR, 1, true),
+                new EmptyBorder(4, 8, 4, 8)
+        ));
+
+        panel.add(left, BorderLayout.WEST);
+        panel.add(tag, BorderLayout.EAST);
+        return panel;
+    }
+
+    private JPanel createPathCard() {
+        JPanel card = new JPanel(new BorderLayout(10, 0));
+        card.setBackground(CARD_BG);
+        card.setBorder(BorderFactory.createCompoundBorder(
+                new LineBorder(BORDER_COLOR, 1, true),
+                new EmptyBorder(12, 15, 12, 15)
+        ));
+
+        JLabel lbl = new JLabel("Source Folder:");
+        lbl.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        lbl.setForeground(TEXT_WHITE);
+
+        pathField.setFont(new Font("Consolas", Font.PLAIN, 12));
+        pathField.setBackground(BG_DARK);
+        pathField.setForeground(TEXT_WHITE);
+        pathField.setCaretColor(TEXT_WHITE);
+        pathField.setBorder(BorderFactory.createCompoundBorder(
+                new LineBorder(BORDER_COLOR, 1),
+                new EmptyBorder(6, 10, 6, 10)
+        ));
+
+        styleButton(browseBtn, BORDER_COLOR, TEXT_WHITE);
+        styleButton(analyzeBtn, ACCENT_BLUE, Color.WHITE);
+
+        JPanel btnPanel = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        btnPanel.setBackground(CARD_BG);
+        btnPanel.add(browseBtn);
+        btnPanel.add(analyzeBtn);
+
+        card.add(lbl, BorderLayout.WEST);
+        card.add(pathField, BorderLayout.CENTER);
+        card.add(btnPanel, BorderLayout.EAST);
+        return card;
+    }
+
+    private JPanel createStatCardsPanel() {
+        JPanel panel = new JPanel(new GridLayout(1, 4, 12, 0));
+        panel.setBackground(BG_DARK);
+
+        panel.add(buildMetricCard("FILES CHECKED", lblFilesCount, ACCENT_BLUE));
+        panel.add(buildMetricCard("TOTAL OBSERVATIONS", lblTotalCount, TEXT_WHITE));
+        panel.add(buildMetricCard("HIGH / ERRORS", lblHighCount, BADGE_RED));
+        panel.add(buildMetricCard("MEDIUM / WARNINGS", lblMedCount, BADGE_AMBER));
+
+        return panel;
+    }
+
+    private JPanel buildMetricCard(String title, JLabel valueLabel, Color valueColor) {
+        JPanel card = new JPanel(new BorderLayout(0, 5));
+        card.setBackground(CARD_BG);
+        card.setBorder(BorderFactory.createCompoundBorder(
+                new LineBorder(BORDER_COLOR, 1, true),
+                new EmptyBorder(12, 15, 12, 15)
+        ));
+
+        JLabel titleLbl = new JLabel(title);
+        titleLbl.setFont(new Font("Segoe UI", Font.BOLD, 11));
+        titleLbl.setForeground(TEXT_MUTED);
+
+        valueLabel.setFont(new Font("Segoe UI", Font.BOLD, 26));
+        valueLabel.setForeground(valueColor);
+
+        card.add(titleLbl, BorderLayout.NORTH);
+        card.add(valueLabel, BorderLayout.CENTER);
+        return card;
+    }
+
+    private JPanel createFilterToolbar() {
+        JPanel toolbar = new JPanel(new BorderLayout());
+        toolbar.setBackground(BG_DARK);
+
+        JLabel findingsLabel = new JLabel("Audit Observations");
+        findingsLabel.setFont(new Font("Segoe UI", Font.BOLD, 15));
+        findingsLabel.setForeground(TEXT_WHITE);
+
+        JPanel controls = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
+        controls.setBackground(BG_DARK);
+
+        JLabel filterLbl = new JLabel("Filter:");
+        filterLbl.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        filterLbl.setForeground(TEXT_MUTED);
+
+        filterCombo.setBackground(CARD_BG);
+        filterCombo.setForeground(TEXT_WHITE);
+        filterCombo.setBorder(new LineBorder(BORDER_COLOR, 1));
+
+        JLabel searchLbl = new JLabel("Search:");
+        searchLbl.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        searchLbl.setForeground(TEXT_MUTED);
+
+        searchField.setBackground(CARD_BG);
+        searchField.setForeground(TEXT_WHITE);
+        searchField.setCaretColor(TEXT_WHITE);
+        searchField.setBorder(BorderFactory.createCompoundBorder(
+                new LineBorder(BORDER_COLOR, 1),
+                new EmptyBorder(4, 6, 4, 6)
+        ));
+
+        controls.add(filterLbl);
+        controls.add(filterCombo);
+        controls.add(Box.createHorizontalStrut(10));
+        controls.add(searchLbl);
+        controls.add(searchField);
+
+        toolbar.add(findingsLabel, BorderLayout.WEST);
+        toolbar.add(controls, BorderLayout.EAST);
+        return toolbar;
+    }
+
+    private JScrollPane createTableCard() {
+        resultTable.setBackground(CARD_BG);
+        resultTable.setForeground(TEXT_WHITE);
+        resultTable.setGridColor(BORDER_COLOR);
+        resultTable.setRowHeight(32);
+        resultTable.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        resultTable.getTableHeader().setBackground(new Color(24, 32, 47));
+        resultTable.getTableHeader().setForeground(TEXT_MUTED);
+        resultTable.getTableHeader().setFont(new Font("Segoe UI", Font.BOLD, 12));
+        resultTable.getTableHeader().setBorder(new LineBorder(BORDER_COLOR, 1));
+        resultTable.setFillsViewportHeight(true);
+        resultTable.setShowVerticalLines(false);
+
+        // Column widths
+        resultTable.getColumnModel().getColumn(0).setPreferredWidth(170);
+        resultTable.getColumnModel().getColumn(1).setPreferredWidth(60);
+        resultTable.getColumnModel().getColumn(2).setPreferredWidth(210);
+        resultTable.getColumnModel().getColumn(3).setPreferredWidth(110);
+        resultTable.getColumnModel().getColumn(4).setPreferredWidth(520);
+
+        // Cell Renderers
+        resultTable.getColumnModel().getColumn(1).setCellRenderer(new CenterRenderer());
+        resultTable.getColumnModel().getColumn(3).setCellRenderer(new SeverityBadgeRenderer());
+
+        rowSorter = new TableRowSorter<>(tableModel);
+        resultTable.setRowSorter(rowSorter);
+
+        JScrollPane scrollPane = new JScrollPane(resultTable);
+        scrollPane.getViewport().setBackground(CARD_BG);
+        scrollPane.setBorder(new LineBorder(BORDER_COLOR, 1, true));
+        return scrollPane;
+    }
+
+    private void styleButton(JButton btn, Color bg, Color fg) {
+        btn.setBackground(bg);
+        btn.setForeground(fg);
+        btn.setFocusPainted(false);
+        btn.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        btn.setBorder(BorderFactory.createCompoundBorder(
+                new LineBorder(bg.darker(), 1, true),
+                new EmptyBorder(6, 14, 6, 14)
+        ));
+        btn.setCursor(new Cursor(Cursor.HAND_CURSOR));
+    }
+
+    private void chooseDirectory() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+        if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
+            pathField.setText(chooser.getSelectedFile().getAbsolutePath());
+        }
+    }
+
+    private void runAnalysis() {
+        String path = pathField.getText().trim();
+        if (path.isEmpty()) {
+            JOptionPane.showMessageDialog(this, "Please provide or browse a COBOL source directory.", "Validation Error", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        File targetDir = new File(path);
+        if (!targetDir.exists() || !targetDir.isDirectory()) {
+            JOptionPane.showMessageDialog(this, "The specified path does not exist or is not a folder.", "Invalid Path", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+
+        analyzeBtn.setEnabled(false);
+        browseBtn.setEnabled(false);
+        tableModel.setRowCount(0);
+        currentResults.clear();
+
+        SwingWorker<AnalysisReport, Void> worker = new SwingWorker<>() {
+            @Override
+            protected AnalysisReport doInBackground() {
+                return analysisService.analyzeDirectory(targetDir);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    AnalysisReport report = get();
+                    lblFilesCount.setText(String.valueOf(report.getTotalFilesChecked()));
+                    List<CheckResult> results = report.getResults();
+
+                    int high = 0;
+                    int med = 0;
+
+                    if (results != null) {
+                        currentResults.addAll(results);
+                        for (CheckResult r : results) {
+                            String sev = r.getSeverity() != null ? r.getSeverity().toUpperCase() : "INFO";
+                            if (sev.contains("HIGH") || sev.contains("ERROR")) high++;
+                            else if (sev.contains("MED") || sev.contains("WARN")) med++;
+
+                            tableModel.addRow(new Object[]{
+                                    r.getFileName(),
+                                    r.getLineNumber(),
+                                    r.getCheckType(),
+                                    sev,
+                                    r.getMessage()
+                            });
+                        }
+                    }
+
+                    lblTotalCount.setText(String.valueOf(tableModel.getRowCount()));
+                    lblHighCount.setText(String.valueOf(high));
+                    lblMedCount.setText(String.valueOf(med));
+
+                    if (tableModel.getRowCount() == 0) {
+                        JOptionPane.showMessageDialog(CobolCheckerApplication.this, "Analysis finished: No rule violations discovered.", "Clean Run", JOptionPane.INFORMATION_MESSAGE);
+                    }
+                } catch (Exception ex) {
+                    JOptionPane.showMessageDialog(CobolCheckerApplication.this, "Analysis error: " + ex.getMessage(), "Execution Error", JOptionPane.ERROR_MESSAGE);
+                } finally {
+                    analyzeBtn.setEnabled(true);
+                    browseBtn.setEnabled(true);
+                }
+            }
+        };
+
+        worker.execute();
+    }
+
+    private void setupFilterListeners() {
+        Runnable filterAction = () -> {
+            String text = searchField.getText().trim();
+            String severityFilter = (String) filterCombo.getSelectedItem();
+
+            List<RowFilter<Object, Object>> filters = new ArrayList<>();
+
+            // Text search across all columns
+            if (!text.isEmpty()) {
+                filters.add(RowFilter.regexFilter("(?i)" + text));
+            }
+
+            // Severity filter
+            if (severityFilter != null && !severityFilter.equals("All Severities")) {
+                if (severityFilter.contains("ERROR")) {
+                    filters.add(RowFilter.regexFilter("(?i)(HIGH|ERROR)", 3));
+                } else if (severityFilter.contains("WARN")) {
+                    filters.add(RowFilter.regexFilter("(?i)(MED|WARN)", 3));
+                } else {
+                    filters.add(RowFilter.regexFilter("(?i)INFO", 3));
+                }
+            }
+
+            if (filters.isEmpty()) {
+                rowSorter.setRowFilter(null);
+            } else {
+                rowSorter.setRowFilter(RowFilter.andFilter(filters));
+            }
+        };
+
+        filterCombo.addActionListener(e -> filterAction.run());
+        searchField.getDocument().addDocumentListener(new DocumentListener() {
+            public void insertUpdate(DocumentEvent e) { filterAction.run(); }
+            public void removeUpdate(DocumentEvent e) { filterAction.run(); }
+            public void changedUpdate(DocumentEvent e) { filterAction.run(); }
+        });
+    }
+
+    // Custom UI Renderers
+    static class CenterRenderer extends DefaultTableCellRenderer {
+        public CenterRenderer() { setHorizontalAlignment(SwingConstants.CENTER); }
+    }
+
+    static class SeverityBadgeRenderer extends DefaultTableCellRenderer {
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value, boolean isSelected, boolean hasFocus, int row, int col) {
+            JLabel lbl = (JLabel) super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, col);
+            lbl.setHorizontalAlignment(SwingConstants.CENTER);
+            lbl.setFont(new Font("Segoe UI", Font.BOLD, 11));
+
+            String val = String.valueOf(value).toUpperCase();
+            if (val.contains("HIGH") || val.contains("ERROR")) {
+                lbl.setForeground(BADGE_RED);
+            } else if (val.contains("MED") || val.contains("WARN")) {
+                lbl.setForeground(BADGE_AMBER);
+            } else {
+                lbl.setForeground(ACCENT_BLUE);
+            }
+            return lbl;
+        }
+    }
+
+    public static void main(String[] args) {
+        SwingUtilities.invokeLater(() -> new CobolCheckerApplication().setVisible(true));
+    }
+}
